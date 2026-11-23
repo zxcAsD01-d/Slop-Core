@@ -3,19 +3,43 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "grudge-lab"
-version = "0.2.0"
-description = "Evidence-backed conversation memory and prompt block workbench"
+name = "slop-core-bot"
+version = "0.1.0"
+description = "QQ 群聊归档数据库与拟人机器人运行核心（含独立社交语言分析附加组件）"
+readme = "README.md"
 requires-python = ">=3.11"
 license = "CC-BY-NC-4.0"
-license-files = ["LICENSE", "NOTICE", "LICENSING.md", "COMMERCIAL.md", "THIRD_PARTY_NOTICES.md", "licenses/legacy/*"]
-dependencies = ["mcp>=2,<3"]
+license-files = [
+    "LICENSE",
+    "NOTICE",
+    "LICENSING.md",
+    "COMMERCIAL.md",
+    "THIRD_PARTY_NOTICES.md",
+    "licenses/legacy/*",
+]
+dependencies = [
+    "aiohttp>=3.13,<4",
+]
 
 [project.scripts]
-grudge-lab = "grudge_lab.cli:main"
+slop-bot = "core.cli:main"
+slop-bot-quick = "core.quick_candidates_cli:main"
 
-[tool.setuptools.package-data]
-grudge_lab = ["static/*"]
+[dependency-groups]
+dev = [
+    "ruff>=0.11,<1",
+]
 
 [tool.setuptools.packages.find]
-include = ["grudge_lab*"]
+include = ["core*", "database*"]
+
+[tool.setuptools.package-data]
+database = ["schema.sql"]
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["slop-core", "data", "output", "artifacts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]

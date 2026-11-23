@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grudge-lab"
+version = "0.2.0"
+description = "Evidence-backed conversation memory and prompt block workbench"
+requires-python = ">=3.11"
+license = "CC-BY-NC-4.0"
+# 完整许可与第三方声明见仓库根目录 ../LICENSE、../LICENSING.md、../COMMERCIAL.md、../NOTICE 与 ../THIRD_PARTY_NOTICES.md
+dependencies = ["mcp>=2,<3"]
+
+[project.scripts]
+grudge-lab = "grudge_lab.cli:main"
+
+[tool.setuptools.package-data]
+grudge_lab = ["static/*"]
+
+[tool.setuptools.packages.find]
+include = ["grudge_lab*"]
