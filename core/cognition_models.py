@@ -1,6 +1,7 @@
 """有来源约束的话题识别、原文筛选和记忆提炼模型适配器。"""
 
 import copy
+import hashlib
 import json
 import re
 from collections import Counter
@@ -207,6 +208,18 @@ def _reject_constant(value: str) -> NoReturn:
     raise ArchiveError('认知模型返回了非 JSON 数值')
 
 
+def _extract_json_text(raw: str) -> str:
+    text = raw.strip()
+    fence = re.search(r'```(?:json)?\s*(\{.*\})\s*```', text, re.DOTALL | re.IGNORECASE)
+    if fence:
+        return fence.group(1).strip()
+    start = text.find('{')
+    end = text.rfind('}')
+    if start != -1 and end > start:
+        return text[start:end + 1]
+    return text
+
+
 def _parse(raw: str, expected: set[str]) -> Object:
     if not isinstance(raw, str):
         raise ArchiveError('认知模型未返回 JSON 文本')
@@ -214,7 +227,14 @@ def _parse(raw: str, expected: set[str]) -> Object:
         result = obj(json.loads(raw, object_pairs_hook=_strict_object,
                                 parse_constant=_reject_constant), '认知模型结果')
     except (json.JSONDecodeError, RecursionError) as error:
-        raise ArchiveError('认知模型未返回有效纯 JSON') from error
+        extracted = _extract_json_text(raw)
+        if extracted == raw:
+            raise ArchiveError('认知模型未返回有效纯 JSON') from error
+        try:
+            result = obj(json.loads(extracted, object_pairs_hook=_strict_object,
+                                    parse_constant=_reject_constant), '认知模型结果')
+        except (json.JSONDecodeError, RecursionError) as inner_error:
+            raise ArchiveError('认知模型未返回有效纯 JSON') from inner_error
     _keys(result, expected, '认知模型结果')
     return result
 
@@ -440,7 +460,13 @@ class CognitionModels:
             raise ArchiveError('记忆引用了本批不存在的消息编号')
         evidence = [references[i - 1] for i in numbers]
         author = messages[evidence[0]]['sender_id'] if note['kind'] in ('profile', 'personality') else ''
-        return {'topic_id': topic, 'entry_key': note['key'], 'category': note['kind'],
+        raw_key = str(note['key']).strip()
+        if ENTRY_KEY.fullmatch(raw_key) or SECRET_KEY.search(raw_key):
+            entry_key = raw_key
+        else:
+            slug = re.sub(r'[^a-z0-9_:-]+', '_', raw_key.lower()).strip('_-:')[:64]
+            entry_key = slug or ('note_' + hashlib.sha1(raw_key.encode('utf-8')).hexdigest()[:12])
+        return {'topic_id': topic, 'entry_key': entry_key, 'category': note['kind'],
                 'user_id': author, 'content': note['text'], 'importance': 70,
                 'confidence': 55 if note['kind'] == 'personality' else 70, 'evidence_refs': evidence}
 

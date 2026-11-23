@@ -15,10 +15,12 @@ from aiohttp import ClientError
 
 from database.bot_state import BotJob, BotState
 from database.jsonutil import ArchiveError, Json, Object, identifier, loads, obj
+from database.lexicon import LexiconAutoIngestor
 from database.policy import (
     can_ambient_group,
     can_preview_group,
     can_send_group,
+    cognition_groups,
     learning_access,
 )
 from database.settings import BotSettings
@@ -326,6 +328,7 @@ async def run_worker(archive: Store, state: BotState, config: Config,
                                autonomous=is_autonomous,
                                kev_selector=selector)
         proactive = AutonomousProactiveInitiator(model, selector=selector) if (is_autonomous and model is not None) else None
+        lexicon_ingestor = LexiconAutoIngestor() if model is not None else None
         cognition = CognitionEngine(archive, state, CognitionModels(model, compact=True) if model else None,
                                     AttentionPolicy(batch_limit=8))
         LOGGER.info("机器人 worker 已启动；发送=%s，拟人延迟=%s，模型=%s，引擎=%s",
@@ -334,6 +337,9 @@ async def run_worker(archive: Store, state: BotState, config: Config,
                     runtime.status()["model_id"] or "未配置", config.bot_reply_engine)
         last_live_at = 0.0
         last_proactive_at = 0.0
+        last_lexicon_ingest_at = time.monotonic() - 555.0
+        lexicon_group_cursor = 0
+        cognition_grace = 2.0
         grace_seconds = 20.0
         while True:
             wakeup.clear()
@@ -344,7 +350,7 @@ async def run_worker(archive: Store, state: BotState, config: Config,
             if replied:
                 last_live_at = time.monotonic()
             if active_debouncer is not None:
-                if _live_chat_busy(state, last_live_at, grace_seconds=grace_seconds):
+                if _live_chat_busy(state, last_live_at, grace_seconds=cognition_grace):
                     learned_tick = False
                 else:
                     learned_tick = await cognition.tick(should_yield=lambda: bool(state.queued_entries(1)))
@@ -367,6 +373,29 @@ async def run_worker(archive: Store, state: BotState, config: Config,
                                 last_live_at = time.monotonic()
                         except Exception as error:
                             LOGGER.warning("主动发起话题检查异常：%s", type(error).__name__)
+            if (lexicon_ingestor is not None and model is not None and not replied and not learned_tick
+                    and not proactive_sent and not _live_chat_busy(state, last_live_at, grace_seconds=grace_seconds)):
+                mono_now = time.monotonic()
+                if mono_now - last_lexicon_ingest_at >= 600.0:
+                    last_lexicon_ingest_at = mono_now
+                    acct_row = archive.db.execute("SELECT account_id FROM accounts LIMIT 1").fetchone()
+                    if acct_row is not None:
+                        aid = str(acct_row[0])
+                        groups = sorted(cognition_groups(archive, aid))
+                        if groups:
+                            gid = groups[lexicon_group_cursor % len(groups)]
+                            lexicon_group_cursor += 1
+                            try:
+                                res = await lexicon_ingestor.ingest_group(
+                                    archive, state.lexicon, aid, gid, model,
+                                    should_yield=lambda: bool(state.queued_entries(1)),
+                                )
+                                if res.get('added'):
+                                    LOGGER.info("群 %s 自动入库 %d 条黑话/群梗：%s",
+                                                gid, len(res['added']),
+                                                '、'.join(str(x['term']) for x in res['added']))
+                            except Exception as error:
+                                LOGGER.warning("自动入库群梗检查异常：%s", type(error).__name__)
             if not replied and not learned_tick and not proactive_sent:
                 wait_candidates = [5.0]
                 if active_debouncer is not None:
@@ -374,7 +403,7 @@ async def run_worker(archive: Store, state: BotState, config: Config,
                     if wait_for is not None:
                         wait_candidates.append(max(0.05, wait_for))
                     if last_live_at > 0:
-                        rem_grace = grace_seconds - (time.monotonic() - last_live_at)
+                        rem_grace = cognition_grace - (time.monotonic() - last_live_at)
                         if rem_grace > 0:
                             wait_candidates.append(max(0.05, rem_grace))
                 timeout = min(wait_candidates)

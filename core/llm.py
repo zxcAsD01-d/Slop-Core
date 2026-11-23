@@ -14,8 +14,9 @@ from .cache import CompletionCache, cache_digest
 
 OUTPUT_TOKENS = {"attention": 96, "topic": 384, "selection": 1600, "memory": 1600,
                  "decision": 160, "reply": 256, "reply_long": 600, "reply_draft": 800,
-                 "autonomous_decision": 120, "autonomous_reply": 96,
-                 "autonomous_reply_retry": 96, "autonomous_long": 420}
+                 "autonomous_decision": 120, "autonomous_reply": 48,
+                 "autonomous_reply_retry": 48, "autonomous_long": 420,
+                 "lexicon_ingest": 180}
 
 
 class ModelError(ArchiveError):

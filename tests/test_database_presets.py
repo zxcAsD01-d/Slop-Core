@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import tempfile
 import time
 import unittest
@@ -11,6 +13,7 @@ from database import (
     PRESET_QUICK_CANDIDATES,
     PRESET_QUICK_KEYS,
     BotState,
+    LexiconAutoIngestor,
     Store,
     TopicLibrary,
     audit_polluted_memories,
@@ -245,6 +248,40 @@ class DatabasePresetsAndStorageTest(unittest.TestCase):
                 self.archive.message(ACCOUNT, "group", GROUP_A, make_group_msg(idx, txt, sender_id=uid), "event")
         mined = lex.mine_candidates(self.archive, ACCOUNT, GROUP_A, message_limit=50, top_k=10)
         self.assertTrue(any("神秘" in str(item["term"]) for item in mined))
+
+        # 自动入库：通过语义核验的群梗以 source='auto' 入库，普通词被拒并进入冷却
+        class FakeLexiconModel:
+            def __init__(self) -> None:
+                self.calls: list[str] = []
+
+            def complete_task(self, task: str, system_prompt: str, context: dict) -> str:
+                term = str(context.get("term", ""))
+                self.calls.append(term)
+                if term == "神秘代码":
+                    return json.dumps({
+                        "is_slang": True,
+                        "referent": "临时脚本代称",
+                        "meaning": "群友戏称某个临时拼出来的自动化脚本",
+                        "usage_hint": "顺手调侃即可",
+                        "aliases": ["神密代码"],
+                        "confidence": 82,
+                    }, ensure_ascii=False)
+                return '{"is_slang": false}'
+
+        ingestor = LexiconAutoIngestor(cooldown_seconds=3600.0)
+        fake_model = FakeLexiconModel()
+        res1 = asyncio.run(
+            ingestor.ingest_group(self.archive, lex, ACCOUNT, GROUP_A, fake_model, max_candidates=12)
+        )
+        self.assertEqual(len(res1["added"]), 1)
+        self.assertEqual(res1["added"][0]["source"], "auto")
+        # 再次调用时已入库词条与已拒绝词条均不会重复请求模型
+        calls_before = len(fake_model.calls)
+        res2 = asyncio.run(
+            ingestor.ingest_group(self.archive, lex, ACCOUNT, GROUP_A, fake_model, max_candidates=12)
+        )
+        self.assertEqual(res2["checked"], 0)
+        self.assertEqual(len(fake_model.calls), calls_before)
 
     def test_cognition_hygiene_and_settings(self) -> None:
         self.archive.target(ACCOUNT, "group", GROUP_A, "群A")

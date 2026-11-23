@@ -10,7 +10,7 @@ from .cognition_source import message_ref, scope_ref
 from .cognition_state import CognitionState
 from .hygiene import audit_polluted_memories, clean_polluted_memories
 from .jsonutil import ArchiveError, Json, Object
-from .lexicon import BotLexicon
+from .lexicon import BotLexicon, LexiconAutoIngestor
 from .presets import PRESET_QUICK_CANDIDATES, PRESET_QUICK_KEYS, PresetQuickCandidate
 from .settings import BotSettings, ReplySettings
 from .store import Store, plain_text, segments
@@ -25,6 +25,7 @@ __all__ = [
     "BotState",
     "CognitionState",
     "Json",
+    "LexiconAutoIngestor",
     "Object",
     "PRESET_QUICK_CANDIDATES",
     "PRESET_QUICK_KEYS",

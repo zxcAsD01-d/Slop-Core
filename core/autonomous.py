@@ -1196,7 +1196,7 @@ class AutonomousReplyModel:
         interaction = 'quote' if plan_obj.get('interaction') == 'quote' else 'direct'
         target_mid = str(plan_obj.get('target_message_id') or context.incoming.message_id)
         length = 'long' if decision.reply_length == 'long' else 'short'
-        cap = limit if length == 'long' else 80
+        cap = limit if length == 'long' else 36
         task = 'autonomous_long' if length == 'long' else 'autonomous_reply'
         template = AUTONOMOUS_LONG_WRITER_PROMPT if length == 'long' else AUTONOMOUS_WRITER_PROMPT
         prompt = reply_prompt(template.format(cap=cap), AUTONOMOUS_PERSONA_RULES)
@@ -1493,7 +1493,7 @@ class AutonomousProactiveInitiator:
         if not sections:
             sections.append(f'【群氛围】你在群「{group_name}」里潜水了一阵，刚想随便聊句日常。')
 
-        prompt = reply_prompt(AUTONOMOUS_PROACTIVE_PROMPT.format(cap=60), AUTONOMOUS_PERSONA_RULES)
+        prompt = reply_prompt(AUTONOMOUS_PROACTIVE_PROMPT.format(cap=32), AUTONOMOUS_PERSONA_RULES)
         writer_input: Object = {
             'me': display_name,
             'group': group_name,
@@ -1504,7 +1504,7 @@ class AutonomousProactiveInitiator:
 
         try:
             raw = await _complete(self.model, 'autonomous_reply', prompt, writer_input)
-            text = validate_human_reply(raw, validation_ctx, cap=60, display_name=display_name)
+            text = validate_human_reply(raw, validation_ctx, cap=32, display_name=display_name)
         except ArchiveError as error:
             return {'ok': False, 'group_id': group_id, 'group_name': group_name,
                     'reason': f'validation_failed:{error}', 'trace': trace}

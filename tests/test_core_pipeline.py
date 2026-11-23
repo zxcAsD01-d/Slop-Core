@@ -19,6 +19,7 @@ from core.autonomous import (
     AutonomousReplyModel,
 )
 from core.cli import main as cli_main
+from core.cognition_models import CognitionModels, _parse
 from core.config import Config
 from core.context import BotContext, ContextMessage
 from core.events import event_authorized, ingest
@@ -252,6 +253,47 @@ class CorePipelineAndCliTest(unittest.TestCase):
         code, seed_out = run_cli("bot-presets-seed")
         self.assertEqual(code, 0)
         self.assertEqual(seed_out["presets"], ["hyw", "nb", "666"])
+
+    def test_cognition_models_json_extraction_and_entry_key_normalization(self) -> None:
+        parsed = _parse('说明如下：\n```json\n{"read": true, "reason": "ok"}\n```', {"read", "reason"})
+        self.assertTrue(parsed["read"])
+
+        class CompactMemoryModel:
+            def complete(self, system_prompt: str, context: dict) -> str:
+                return json.dumps({
+                    "notes": [
+                        {
+                            "kind": "memory",
+                            "key": "群友周末聚餐计划",
+                            "text": "大家商量周末去吃火锅",
+                            "evidence": [1],
+                        }
+                    ]
+                }, ensure_ascii=False)
+
+        models = CognitionModels(CompactMemoryModel(), compact=True)  # type: ignore[arg-type]
+        ref = f"{ACCOUNT}:group:{GROUP_A}:1"
+        result = models.remember({
+            "scope": {"account_id": ACCOUNT, "kind": "group", "peer_id": GROUP_A},
+            "batch_id": "batch-1",
+            "topics": [{"topic_id": "t1", "name": "聚餐", "summary": "周末安排"}],
+            "messages": [
+                {
+                    "source_ref": ref,
+                    "message_id": "1",
+                    "row_id": 1,
+                    "sender_id": USER_A,
+                    "sender_name": "群友A",
+                    "sent_at": 1700000001,
+                    "text": "周末去吃火锅吧",
+                }
+            ],
+            "selections": [{"topic_id": "t1", "source_ref": ref}],
+            "existing_memory": {},
+        })
+        entries = result["entries"]
+        self.assertEqual(len(entries), 1)
+        self.assertTrue(str(entries[0]["entry_key"]).startswith("note_"))
 
 
 if __name__ == "__main__":
